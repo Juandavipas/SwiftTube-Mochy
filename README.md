@@ -2,7 +2,7 @@
 
 Reproductor de música para Windows con temas de anime — fork de [Mochy Desktop](https://github.com/ryukeicii/Mochy-Desktop).
 
-<video src="https://github.com/Juandavipas/SwiftTube-Mochy/raw/master/demo.mp4" controls width="100%"></video>
+<video src="demo.mp4" controls width="100%"></video>
 
 ---
 
