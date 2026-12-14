@@ -1,0 +1,6 @@
+# Forzar detección correcta de lenguajes en GitHub
+*.js linguist-vendored
+*.css linguist-vendored
+*.wgsl linguist-detectable=true
+*.agsl linguist-detectable=true
+*.rs linguist-detectable=true
