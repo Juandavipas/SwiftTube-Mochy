@@ -2,7 +2,7 @@
 
 Reproductor de música para Windows — fork personalizado de [Mochy Desktop](https://github.com/ryukeicii/Mochy-Desktop) con temas de anime, interfaz en español y builds optimizados para distintos equipos.
 
-## Demo
+## Demo - Usando perfil Ado
 
 
 https://github.com/user-attachments/assets/8f654fbd-0d83-476d-97e5-111f1b486b3c
