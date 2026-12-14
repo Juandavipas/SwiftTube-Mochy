@@ -1503,7 +1503,8 @@ fn force_taskbar_icon(window: &winit::window::Window) {
 }
 
 // SwiftTube: sin WS_SYSMENU la barra de tareas de windows muestra un ícono genérico en vez del de la ventana,
-// y winit lo quita en ventanas sin marco; el estilo no dibuja nada porque la ventana no tiene barra de título
+// y winit lo quita en ventanas sin marco; también forzamos WS_EX_APPWINDOW y quitamos WS_EX_TOOLWINDOW
+// para que la ventana siempre aparezca en la barra de tareas aunque Explorer se reinicie
 #[cfg(all(target_os = "windows", target_pointer_width = "64"))]
 fn keep_taskbar_style(window: &winit::window::Window) {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1513,8 +1514,11 @@ fn keep_taskbar_style(window: &winit::window::Window) {
         fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
     }
     const GWL_STYLE: i32 = -16;
+    const GWL_EXSTYLE: i32 = -20;
     const WS_SYSMENU: isize = 0x0008_0000;
     const WS_MINIMIZEBOX: isize = 0x0002_0000;
+    const WS_EX_APPWINDOW: isize = 0x0004_0000;
+    const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
     let Ok(handle) = window.window_handle() else { return };
     let RawWindowHandle::Win32(win) = handle.as_raw() else { return };
     let hwnd = win.hwnd.get();
@@ -1523,6 +1527,11 @@ fn keep_taskbar_style(window: &winit::window::Window) {
         let want = style | WS_SYSMENU | WS_MINIMIZEBOX;
         if style != want {
             SetWindowLongPtrW(hwnd, GWL_STYLE, want);
+        }
+        let exstyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let want_ex = (exstyle | WS_EX_APPWINDOW) & !WS_EX_TOOLWINDOW;
+        if exstyle != want_ex {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want_ex);
         }
     }
 }
