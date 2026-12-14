@@ -4,7 +4,7 @@ Reproductor de música para Windows — fork personalizado de [Mochy Desktop](ht
 
 ## Demo
 
-https://github.com/Juandavipas/SwiftTube-Mochy/raw/master/demo.mp4
+<video src="https://github.com/Juandavipas/SwiftTube-Mochy/raw/master/demo.mp4" controls width="100%"></video>
 
 ---
 
