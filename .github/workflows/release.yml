@@ -85,17 +85,17 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $exe = "native/target/${{ matrix.target }}/release/mochy-native.exe"
-          Copy-Item -Path $exe -Destination dist/Mochy.exe -Force
-          Compress-Archive -Path dist/Mochy.exe -DestinationPath "dist/Mochy-$($env:VERSION)-windows-${{ matrix.word }}.zip" -Force
-          Copy-Item -Path $exe -Destination "dist/Mochy-$($env:VERSION)-${{ matrix.short }}.exe" -Force
+          Copy-Item -Path $exe -Destination dist/SwiftTube.exe -Force
+          Compress-Archive -Path dist/SwiftTube.exe -DestinationPath "dist/SwiftTube-$($env:VERSION)-windows-${{ matrix.word }}.zip" -Force
+          Copy-Item -Path $exe -Destination "dist/SwiftTube-$($env:VERSION)-${{ matrix.short }}.exe" -Force
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.word }}
           path: |
-            dist/Mochy-*-windows-${{ matrix.word }}.zip
-            dist/Mochy-*-${{ matrix.short }}.exe
+            dist/SwiftTube-*-windows-${{ matrix.word }}.zip
+            dist/SwiftTube-*-${{ matrix.short }}.exe
           if-no-files-found: error
 
   macos:
@@ -232,31 +232,31 @@ jobs:
       - name: Package Linux tarball
         shell: bash
         run: |
-          pkg_dir="dist/Mochy-${VERSION}-linux-x64"
+          pkg_dir="dist/SwiftTube-${VERSION}-linux-x64"
           mkdir -p "$pkg_dir"
-          cp native/target/release/mochy-native "$pkg_dir/mochy"
-          chmod +x "$pkg_dir/mochy"
-          cp native/assets/app-icons/icon.png "$pkg_dir/mochy.png"
+          cp native/target/release/mochy-native "$pkg_dir/swifttube"
+          chmod +x "$pkg_dir/swifttube"
+          cp native/assets/app-icons/icon.png "$pkg_dir/swifttube.png"
 
-          cat > "$pkg_dir/mochy.desktop" <<'EOF'
+          cat > "$pkg_dir/swifttube.desktop" <<'EOF'
           [Desktop Entry]
-          Name=Mochy
-          Comment=Native desktop music player
-          Exec=mochy
-          Icon=mochy
+          Name=SwiftTube
+          Comment=Reproductor de música con temas de anime
+          Exec=swifttube
+          Icon=swifttube
           Terminal=false
           Type=Application
           Categories=AudioVideo;Audio;Music;Player;
-          StartupWMClass=mochy
+          StartupWMClass=swifttube
           EOF
 
-          tar -C dist -czf "dist/Mochy-${VERSION}-linux-x64.tar.gz" "Mochy-${VERSION}-linux-x64"
+          tar -C dist -czf "dist/SwiftTube-${VERSION}-linux-x64.tar.gz" "SwiftTube-${VERSION}-linux-x64"
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v4
         with:
           name: linux-x64
-          path: dist/Mochy-*-linux-x64.tar.gz
+          path: dist/SwiftTube-*-linux-x64.tar.gz
           if-no-files-found: error
 
   # deb, rpm and arch packages made from the same linux build, named the way each distro names them so the updater keeps picking the tarball
@@ -352,10 +352,10 @@ jobs:
 
       - name: Check it landed and every library it links is there
         run: |
-          test -x /usr/bin/mochy
-          test -f /usr/share/applications/mochy.desktop
-          test -f /usr/share/pixmaps/mochy.png
-          if ldd /usr/bin/mochy 2>&1 | grep 'not found'; then exit 1; fi
+          test -x /usr/bin/swifttube
+          test -f /usr/share/applications/swifttube.desktop
+          test -f /usr/share/pixmaps/swifttube.png
+          if ldd /usr/bin/swifttube 2>&1 | grep 'not found'; then exit 1; fi
 
   # the same app as an arm64 apk named Mochy Native, which installs beside the kotlin Mochy Music instead of over it
   android:
