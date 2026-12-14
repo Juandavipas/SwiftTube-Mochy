@@ -2,6 +2,10 @@
 
 Reproductor de música para Windows — fork personalizado de [Mochy Desktop](https://github.com/ryukeicii/Mochy-Desktop) con temas de anime, interfaz en español y builds optimizados para distintos equipos.
 
+## Demo
+
+https://github.com/Juandavipas/SwiftTube-Mochy/raw/master/demo.mp4
+
 ---
 
 ## Características
