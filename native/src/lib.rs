@@ -1503,8 +1503,8 @@ fn force_taskbar_icon(window: &winit::window::Window) {
 }
 
 // SwiftTube: sin WS_SYSMENU la barra de tareas de windows muestra un ícono genérico en vez del de la ventana,
-// y winit lo quita en ventanas sin marco; también forzamos WS_EX_APPWINDOW y quitamos WS_EX_TOOLWINDOW
-// para que la ventana siempre aparezca en la barra de tareas aunque Explorer se reinicie
+// y winit lo quita en ventanas sin marco; WS_EX_APPWINDOW fuerza el botón en el taskbar y requiere
+// un ciclo ShowWindow para que el shell de Windows lo registre correctamente
 #[cfg(all(target_os = "windows", target_pointer_width = "64"))]
 fn keep_taskbar_style(window: &winit::window::Window) {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1512,6 +1512,7 @@ fn keep_taskbar_style(window: &winit::window::Window) {
     extern "system" {
         fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
         fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
+        fn SetWindowPos(hwnd: isize, insert_after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     }
     const GWL_STYLE: i32 = -16;
     const GWL_EXSTYLE: i32 = -20;
@@ -1519,6 +1520,10 @@ fn keep_taskbar_style(window: &winit::window::Window) {
     const WS_MINIMIZEBOX: isize = 0x0002_0000;
     const WS_EX_APPWINDOW: isize = 0x0004_0000;
     const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
     let Ok(handle) = window.window_handle() else { return };
     let RawWindowHandle::Win32(win) = handle.as_raw() else { return };
     let hwnd = win.hwnd.get();
@@ -1532,6 +1537,8 @@ fn keep_taskbar_style(window: &winit::window::Window) {
         let want_ex = (exstyle | WS_EX_APPWINDOW) & !WS_EX_TOOLWINDOW;
         if exstyle != want_ex {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want_ex);
+            // SWP_FRAMECHANGED hace que el shell actualice el botón del taskbar
+            SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
         }
     }
 }
