@@ -649,9 +649,10 @@ impl Running {
     fn open(event_loop: &ActiveEventLoop, wake: backend::Wake, gpu_prefs: &gfx::GpuPrefs) -> Result<Self, String> {
         let attrs = window_attributes();
         let window = Arc::new(event_loop.create_window(attrs).map_err(|e| format!("No se pudo abrir la ventana ({e})."))?);
-        // SwiftTube: una ventana sin barra de título hace que windows ignore el ícono de winit, así que se pone a mano
+        // SwiftTube: solo se asegura el estilo; el ícono de la barra de tareas lo saca windows del propio exe,
+        // igual que en Mochy (forzarlo a mano hacía que la barra mostrara el ícono genérico)
         #[cfg(all(target_os = "windows", target_pointer_width = "64"))]
-        force_taskbar_icon(&window);
+        keep_taskbar_style(&window);
         #[cfg(target_os = "macos")]
         style_macos_window(&window);
         let (gpu, surface) = gfx::Gpu::open_window(window.clone(), gpu_prefs, Arc::new(diag::log))?;
@@ -1453,58 +1454,6 @@ unsafe fn on_fullscreen_change(ns_window: &objc2_app_kit::NSWindow, name: &objc2
     let token = NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(Some(name), Some(ns_window), None, &block);
     // the window lives as long as the app, so the observer is kept for good rather than removed
     std::mem::forget(token);
-}
-
-// SwiftTube: le da a la ventana el ícono del propio exe (recurso 1), grande para la barra de tareas y pequeño
-// para alt-tab, y también a su clase, que es donde mira la barra de tareas en ventanas sin marco
-#[cfg(all(target_os = "windows", target_pointer_width = "64"))]
-fn force_taskbar_icon(window: &winit::window::Window) {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    #[link(name = "user32")]
-    extern "system" {
-        fn LoadImageW(hinst: isize, name: *const u16, kind: u32, cx: i32, cy: i32, flags: u32) -> isize;
-        fn SendMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
-        fn SetClassLongPtrW(hwnd: isize, index: i32, value: isize) -> usize;
-        fn GetSystemMetrics(index: i32) -> i32;
-        fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
-    }
-    keep_taskbar_style(window);
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetModuleHandleW(name: *const u16) -> isize;
-    }
-    const IMAGE_ICON: u32 = 1;
-    const WM_SETICON: u32 = 0x0080;
-    const ICON_SMALL: usize = 0;
-    const ICON_BIG: usize = 1;
-    const GCLP_HICON: i32 = -14;
-    const GCLP_HICONSM: i32 = -34;
-    const SM_CXICON: i32 = 11;
-    const SM_CXSMICON: i32 = 49;
-    const SW_HIDE: i32 = 0;
-    const SW_SHOW: i32 = 5;
-    let Ok(handle) = window.window_handle() else { return };
-    let RawWindowHandle::Win32(win) = handle.as_raw() else { return };
-    let hwnd = win.hwnd.get();
-    unsafe {
-        // ocultar y mostrar para que el shell registre el botón del taskbar con los estilos correctos
-        ShowWindow(hwnd, SW_HIDE);
-        ShowWindow(hwnd, SW_SHOW);
-        let module = GetModuleHandleW(std::ptr::null());
-        let id = 1usize as *const u16;
-        let big_px = GetSystemMetrics(SM_CXICON).max(32) * 2;
-        let small_px = GetSystemMetrics(SM_CXSMICON).max(16);
-        let big = LoadImageW(module, id, IMAGE_ICON, big_px, big_px, 0);
-        let small = LoadImageW(module, id, IMAGE_ICON, small_px, small_px, 0);
-        if big != 0 {
-            SendMessageW(hwnd, WM_SETICON, ICON_BIG, big);
-            SetClassLongPtrW(hwnd, GCLP_HICON, big);
-        }
-        if small != 0 {
-            SendMessageW(hwnd, WM_SETICON, ICON_SMALL, small);
-            SetClassLongPtrW(hwnd, GCLP_HICONSM, small);
-        }
-    }
 }
 
 // SwiftTube: sin WS_SYSMENU la barra de tareas de windows muestra un ícono genérico en vez del de la ventana,
