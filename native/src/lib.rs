@@ -1466,6 +1466,7 @@ fn force_taskbar_icon(window: &winit::window::Window) {
         fn SendMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
         fn SetClassLongPtrW(hwnd: isize, index: i32, value: isize) -> usize;
         fn GetSystemMetrics(index: i32) -> i32;
+        fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
     }
     keep_taskbar_style(window);
     #[link(name = "kernel32")]
@@ -1480,12 +1481,16 @@ fn force_taskbar_icon(window: &winit::window::Window) {
     const GCLP_HICONSM: i32 = -34;
     const SM_CXICON: i32 = 11;
     const SM_CXSMICON: i32 = 49;
+    const SW_HIDE: i32 = 0;
+    const SW_SHOW: i32 = 5;
     let Ok(handle) = window.window_handle() else { return };
     let RawWindowHandle::Win32(win) = handle.as_raw() else { return };
     let hwnd = win.hwnd.get();
     unsafe {
+        // ocultar y mostrar para que el shell registre el botón del taskbar con los estilos correctos
+        ShowWindow(hwnd, SW_HIDE);
+        ShowWindow(hwnd, SW_SHOW);
         let module = GetModuleHandleW(std::ptr::null());
-        // el ícono del exe se guarda con el número 1 (MAKEINTRESOURCE(1))
         let id = 1usize as *const u16;
         let big_px = GetSystemMetrics(SM_CXICON).max(32) * 2;
         let small_px = GetSystemMetrics(SM_CXSMICON).max(16);
