@@ -116,10 +116,17 @@ fn hub<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> El<'a> {
         ui,
         id("int-ytm-link"),
         &mut shell.settings_ui.integrations.ytm_link,
-        TextFieldOpts { placeholder: "Pega el link de una playlist (Compartir \u{2192} Copiar enlace)", max_len: 400, clearable: true, ..TextFieldOpts::default() },
+        TextFieldOpts { placeholder: "Pega el link de una playlist de YouTube Music o Spotify", max_len: 400, clearable: true, ..TextFieldOpts::default() },
     );
     add_now |= submitted;
     let mut link_note: Option<&'static str> = None;
+    // SwiftTube: un link de Spotify no se sigue como los de YouTube Music, se copia una vez a una playlist propia
+    if add_now && crate::backend::spotify_playlist_id(&shell.settings_ui.integrations.ytm_link).is_some() {
+        let typed = shell.settings_ui.integrations.ytm_link.trim().to_string();
+        shell.settings_ui.integrations.ytm_link.clear();
+        shell.backend.spotify_import(typed);
+        add_now = false;
+    }
     if add_now {
         let typed = shell.settings_ui.integrations.ytm_link.trim().to_string();
         match crate::backend::playlist_id_from_link(&typed) {
@@ -133,7 +140,7 @@ fn hub<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> El<'a> {
                 *dirty = true;
             }
             None if typed.is_empty() => {}
-            None => link_note = Some("Ese link no es de una playlist. En YouTube Music abre la playlist, toca Compartir y copia el enlace."),
+            None => link_note = Some("Ese link no es de una playlist. En YouTube Music o Spotify abre la playlist, toca Compartir y copia el enlace."),
         }
     }
     if ui.clicked(id("int-ytm-sync")) {
@@ -169,15 +176,18 @@ fn hub<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> El<'a> {
         *dirty = true;
     }
     let ytm_live = !links.is_empty();
-    let ytm_line = {
-        let state = crate::backend::ytm_state();
-        if !state.is_empty() {
-            state
-        } else if links.is_empty() {
-            "Agrega tus playlists con su link de compartir".to_string()
-        } else {
-            format!("{} playlists agregadas", links.len())
-        }
+    let ytm = crate::backend::ytm_state();
+    let ytm_line = if !ytm.text.is_empty() {
+        ytm.text.clone()
+    } else if links.is_empty() {
+        "Agrega tus playlists con su link de compartir".to_string()
+    } else {
+        format!("{} playlists agregadas", links.len())
+    };
+    let ytm_progress = if ytm.total > 0 {
+        Some((ytm.done as f32 / ytm.total.max(1) as f32).clamp(0.0, 1.0))
+    } else {
+        None
     };
     let ytm_card = col()
         .w_full()
@@ -197,7 +207,11 @@ fn hub<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> El<'a> {
                         .min_w(0.0)
                         .gap(3.0)
                         .child(row().gap(7.0).align_center().child(text("Playlists de YouTube Music", bold(15.5, TEXT))).child_if(ytm_live, || div().size(7.0, 7.0).radius(3.5).bg(GREEN)))
-                        .child(text(ytm_line, font(12.5, TEXT_SECONDARY).lines(2))),
+                        .child(text(ytm_line, font(12.5, TEXT_SECONDARY).lines(2)))
+                        .child_if(ytm_progress.is_some(), || {
+                            let p = ytm_progress.unwrap_or(0.0);
+                            div().w_full().h(10.0).margin(4.0, 0.0, 0.0, 0.0).child(super::seekbar::bar(p, p, 4.0, 10.0).w_full().h_full())
+                        }),
                 ),
         )
         .child(
@@ -214,7 +228,7 @@ fn hub<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> El<'a> {
         .child_if(!links.is_empty(), || row().margin(0.0, 0.0, 0.0, 45.0).child(action_pill(ui, id("int-ytm-sync"), "Actualizar playlists", false, false)))
         .child(
             text(
-                "Salen en Biblioteca \u{2192} De dispositivos y se actualizan al abrir la app o con el botón. La playlist debe ser pública u oculta. No cambia nada en tu móvil.",
+                "Salen en Biblioteca \u{2192} De dispositivos y se actualizan al abrir la app o con el botón. La playlist debe ser pública (u oculta en YouTube Music). Si falta alguna canción, casi siempre es porque la playlist es privada; la idea es que se importen todas.",
                 font(12.0, TEXT_TERTIARY),
             )
             .margin(0.0, 0.0, 0.0, 45.0),

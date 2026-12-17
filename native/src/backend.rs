@@ -274,6 +274,8 @@ enum Request {
     ClearCache,
     // SwiftTube: tu cuenta de YouTube Music (sesión de Firefox) y sus playlists
     YouTubeSync(Vec<String>),
+    // SwiftTube: copia una playlist de Spotify buscando cada canción en YouTube Music
+    SpotifyImport(String),
     YouTubeSignOut,
     ExportUserData,
     ImportUserData,
@@ -689,10 +691,10 @@ impl Backend {
                                 }
                                 Request::StorageStats => Some(Reply::Storage(compute_storage(&library, &local).await)),
                                 Request::YouTubeSync(ids) => {
-                                    set_ytm_state("Actualizando playlists...");
-                                    wake();
                                     let total = ids.len();
-                                    let note = match youtube_sync(&innertube, &library, ids).await {
+                                    set_ytm_progress("Actualizando playlists...".to_string(), 0, total);
+                                    wake();
+                                    let note = match youtube_sync(&innertube, &library, ids, &wake).await {
                                         Ok(n) if total == 0 => {
                                             set_ytm_state("");
                                             let _ = n;
@@ -712,6 +714,18 @@ impl Backend {
                                             e
                                         }
                                     };
+                                    if lib_outgoing.send(LibraryReply::Snapshot(library.snapshot().await)).is_ok() {
+                                        wake();
+                                    }
+                                    Some(Reply::Toast(note))
+                                }
+                                Request::SpotifyImport(link) => {
+                                    set_ytm_state("Leyendo la playlist de Spotify...");
+                                    wake();
+                                    let note = match spotify_import(&innertube, &library, &link, &wake).await {
+                                        Ok(line) | Err(line) => line,
+                                    };
+                                    set_ytm_state(&note);
                                     if lib_outgoing.send(LibraryReply::Snapshot(library.snapshot().await)).is_ok() {
                                         wake();
                                     }
@@ -1339,6 +1353,11 @@ impl Backend {
     // SwiftTube: conecta tu cuenta de YouTube Music con la sesión de Firefox y trae tus playlists
     pub fn youtube_sync(&self, playlists: Vec<String>) {
         let _ = self.requests.send(Request::YouTubeSync(playlists));
+    }
+
+    // SwiftTube: importa una playlist de Spotify a una playlist propia
+    pub fn spotify_import(&self, link: String) {
+        let _ = self.requests.send(Request::SpotifyImport(link));
     }
 
     pub fn youtube_sign_out(&self) {
@@ -2264,15 +2283,28 @@ mod tests {
 }
 
 // SwiftTube: cómo va la cuenta de YouTube Music, para la tarjeta de Integraciones
-static YTM_STATE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+#[derive(Clone, Default)]
+pub(crate) struct YtmState {
+    pub text: String,
+    pub done: usize,
+    pub total: usize,
+}
 
-pub(crate) fn ytm_state() -> String {
+static YTM_STATE: std::sync::Mutex<YtmState> = std::sync::Mutex::new(YtmState { text: String::new(), done: 0, total: 0 });
+
+pub(crate) fn ytm_state() -> YtmState {
     YTM_STATE.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
 fn set_ytm_state(line: &str) {
     if let Ok(mut s) = YTM_STATE.lock() {
-        *s = line.to_string();
+        *s = YtmState { text: line.to_string(), done: 0, total: 0 };
+    }
+}
+
+fn set_ytm_progress(text: String, done: usize, total: usize) {
+    if let Ok(mut s) = YTM_STATE.lock() {
+        *s = YtmState { text, done, total };
     }
 }
 
@@ -2299,29 +2331,29 @@ pub(crate) fn playlist_id_from_link(link: &str) -> Option<String> {
 }
 
 // SwiftTube: trae cada playlist agregada por link, sin cuenta, con su portada recién firmada
-async fn youtube_sync(innertube: &InnerTube, library: &Library, ids: Vec<String>) -> Result<usize, String> {
+async fn youtube_sync(innertube: &InnerTube, library: &Library, ids: Vec<String>, wake: &Wake) -> Result<usize, String> {
     innertube.set_account(None);
     let mut found = Vec::new();
     let mut names = Vec::new();
     let mut failed: Vec<String> = Vec::new();
     let total = ids.len();
-    for id in ids.into_iter().take(80) {
+    for (i, id) in ids.into_iter().enumerate() {
+        set_ytm_progress(format!("Leyendo playlist {} de {total}...", i + 1), i, total);
+        wake();
         let Ok(page) = innertube.playlist(&id).await else {
             failed.push(id);
             continue;
         };
         let mochy_core::youtube::models::PlaylistPage { playlist, mut songs, continuation } = page;
         let mut next = continuation;
-        let mut pages = 0;
+        // sin límite de páginas: sigue mientras YouTube Music entregue más canciones
         while let Some(token) = next.take() {
-            if pages >= 40 {
-                break;
-            }
-            pages += 1;
             match innertube.playlist_continuation(&token).await {
                 Ok((more, after)) if !more.is_empty() => {
                     songs.extend(more);
                     next = after;
+                    set_ytm_progress(format!("Leyendo “{}”: {} canciones...", playlist.title, songs.len()), i, total);
+                    wake();
                 }
                 _ => break,
             }
@@ -2341,4 +2373,280 @@ async fn youtube_sync(innertube: &InnerTube, library: &Library, ids: Vec<String>
     }
     // las que fallaron esta vez (sin internet, por ejemplo) se quedan como estaban
     Ok(library.apply_youtube_account(found, &failed).await)
+}
+
+// SwiftTube: el id de una playlist de Spotify sacado de su link (open.spotify.com/.../playlist/ID o spotify:playlist:ID)
+pub(crate) fn spotify_playlist_id(link: &str) -> Option<String> {
+    let link = link.trim();
+    let rest = if let Some(at) = link.find("spotify:playlist:") {
+        &link[at + "spotify:playlist:".len()..]
+    } else if link.contains("open.spotify.com") {
+        let at = link.find("/playlist/")?;
+        &link[at + "/playlist/".len()..]
+    } else {
+        return None;
+    };
+    let id: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+    (id.len() == 22).then_some(id)
+}
+
+// una canción de la playlist de Spotify: título, artistas y duración en segundos
+#[derive(Clone)]
+struct SpotifyTrack {
+    title: String,
+    artists: Vec<String>,
+    seconds: Option<i64>,
+}
+
+const SPOTIFY_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+// el JSON que la página del reproductor embebido trae dentro de su etiqueta __NEXT_DATA__
+fn spotify_next_data(html: &str) -> Option<Value> {
+    let start = html.find("<script id=\"__NEXT_DATA__\"")?;
+    let body_start = start + html[start..].find('>')? + 1;
+    let body_end = body_start + html[body_start..].find("</script>")?;
+    serde_json::from_str(&html[body_start..body_end]).ok()
+}
+
+// "spotify:track:<id base62>" -> el gid en hexadecimal que pide el servidor de metadatos
+fn spotify_gid(uri: &str) -> Option<String> {
+    const ALPHABET: &str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let id = uri.strip_prefix("spotify:track:")?;
+    let mut n: u128 = 0;
+    for c in id.chars() {
+        n = n.checked_mul(62)?.checked_add(ALPHABET.find(c)? as u128)?;
+    }
+    Some(format!("{n:032x}"))
+}
+
+// lo que se sabe de una canción por el servidor de metadatos de Spotify, con el pase anónimo del embed
+async fn spotify_track_meta(http: &reqwest::Client, token: &str, uri: &str) -> Option<SpotifyTrack> {
+    let gid = spotify_gid(uri)?;
+    let meta = http
+        .get(format!("https://spclient.wg.spotify.com/metadata/4/track/{gid}?market=from_token"))
+        .header("User-Agent", SPOTIFY_UA)
+        .header("Accept", "application/json")
+        .bearer_auth(token)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .text()
+        .await
+        .ok()?;
+    let meta: Value = serde_json::from_str(&meta).ok()?;
+    let title = meta.get("name").and_then(Value::as_str)?.trim().to_string();
+    let artists = meta
+        .get("artist")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|x| x.get("name").and_then(Value::as_str)).map(str::to_string).collect())
+        .unwrap_or_default();
+    let seconds = meta.get("duration").and_then(Value::as_i64).map(|ms| ms / 1000);
+    (!title.is_empty()).then_some(SpotifyTrack { title, artists, seconds })
+}
+
+// todas las canciones de la playlist en orden, como "spotify:track:..." (los episodios y archivos locales se saltan)
+async fn spotify_all_uris(http: &reqwest::Client, token: &str, id: &str) -> Option<Vec<String>> {
+    let mut uris = Vec::new();
+    let mut from = 0usize;
+    // de a mil, sin tope artificial: sigue hasta que Spotify diga que ya no hay más
+    loop {
+        let page = http
+            .get(format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{id}?decorate=revision,attributes,length&from={from}&length=1000"))
+            .header("User-Agent", SPOTIFY_UA)
+            .header("Accept", "application/json")
+            .header("app-platform", "WebPlayer")
+            .bearer_auth(token)
+            .send()
+            .await
+            .ok()?
+            .error_for_status()
+            .ok()?
+            .text()
+            .await
+            .ok()?;
+        let page: Value = serde_json::from_str(&page).ok()?;
+        let items = page.pointer("/contents/items").and_then(Value::as_array).cloned().unwrap_or_default();
+        if items.is_empty() {
+            break;
+        }
+        let got = items.len();
+        uris.extend(items.iter().filter_map(|i| i.get("uri").and_then(Value::as_str)).filter(|u| u.starts_with("spotify:track:")).map(str::to_string));
+        from += got;
+        let length = page.get("length").and_then(Value::as_u64).unwrap_or(0) as usize;
+        if length > 0 {
+            if from >= length {
+                break;
+            }
+        } else if got < 1000 {
+            break;
+        }
+    }
+    Some(uris)
+}
+
+// SwiftTube: lee una playlist pública de Spotify sin cuenta. El reproductor embebido da el nombre, la portada,
+// las primeras 100 canciones y un pase anónimo; con ese pase se pide la lista completa y lo que falta canción por canción.
+// Si Spotify no deja usar el pase, se queda con las 100 del embebido y lo avisa (el bool en true).
+async fn spotify_playlist(http: &reqwest::Client, id: &str, progress: &(dyn Fn(String, usize, usize) + Send + Sync)) -> Result<(String, Option<String>, Vec<SpotifyTrack>, bool, usize), String> {
+    let html = http
+        .get(format!("https://open.spotify.com/embed/playlist/{id}"))
+        .header("User-Agent", SPOTIFY_UA)
+        .header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
+        .send()
+        .await
+        .map_err(|_| "No se pudo conectar con Spotify. Revisa tu conexión.".to_string())?
+        .error_for_status()
+        .map_err(|_| "Spotify no encontró esa playlist. Debe ser pública.".to_string())?
+        .text()
+        .await
+        .map_err(|_| "Spotify respondió algo que no se pudo leer.".to_string())?;
+    let data = spotify_next_data(&html).ok_or("Spotify cambió su página y no se pudo leer la playlist.")?;
+    let entity = data.pointer("/props/pageProps/state/data/entity").ok_or("Esa playlist no existe o es privada.")?;
+    let name = entity.get("name").and_then(Value::as_str).unwrap_or("Playlist de Spotify").to_string();
+    let cover = entity
+        .pointer("/coverArt/sources")
+        .and_then(Value::as_array)
+        .and_then(|s| s.iter().max_by_key(|x| x.get("width").and_then(Value::as_i64).unwrap_or(0)))
+        .and_then(|x| x.get("url"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+
+    // las canciones que ya trae el embebido, en orden y por su uri
+    let mut first: Vec<(String, SpotifyTrack)> = Vec::new();
+    for t in entity.get("trackList").and_then(Value::as_array).into_iter().flatten() {
+        let Some(title) = t.get("title").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else { continue };
+        let uri = t.get("uri").and_then(Value::as_str).unwrap_or("").to_string();
+        // el embebido junta los artistas con una coma y un espacio duro
+        let artists = t
+            .get("subtitle")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .split(',')
+            .map(|a| a.replace('\u{a0}', " ").trim().to_string())
+            .filter(|a| !a.is_empty())
+            .collect();
+        let seconds = t.get("duration").and_then(Value::as_i64).map(|ms| ms / 1000);
+        first.push((uri, SpotifyTrack { title, artists, seconds }));
+    }
+
+    let token = data.pointer("/props/pageProps/state/settings/session/accessToken").and_then(Value::as_str).map(str::to_string);
+    let all = match &token {
+        Some(t) => spotify_all_uris(http, t, id).await,
+        None => None,
+    };
+    let (Some(token), Some(all)) = (token, all) else {
+        // sin pase o sin lista completa: lo que dio el embebido
+        let capped = first.len() >= 100;
+        return Ok((name, cover, first.into_iter().map(|(_, t)| t).collect(), capped, 0));
+    };
+    if all.len() <= first.len() {
+        return Ok((name, cover, first.into_iter().map(|(_, t)| t).collect(), false, 0));
+    }
+
+    // completa en el orden de la playlist: lo del embebido tal cual, lo demás pidiéndolo de a ocho
+    let mut known: std::collections::HashMap<String, SpotifyTrack> = first.into_iter().filter(|(u, _)| !u.is_empty()).collect();
+    let missing: Vec<String> = all.iter().filter(|u| !known.contains_key(*u)).cloned().collect();
+    let total_missing = missing.len();
+    for (n, chunk) in missing.chunks(8).enumerate() {
+        let done = (n * 8 + chunk.len()).min(total_missing) + (all.len() - total_missing);
+        progress(format!("Leyendo \u{201c}{name}\u{201d} de Spotify: {done} de {}", all.len()), done, all.len());
+        let mut set = tokio::task::JoinSet::new();
+        for uri in chunk {
+            let (http, token, uri) = (http.clone(), token.clone(), uri.clone());
+            set.spawn(async move {
+                let track = spotify_track_meta(&http, &token, &uri).await;
+                (uri, track)
+            });
+        }
+        while let Some(done) = set.join_next().await {
+            if let Ok((uri, Some(t))) = done {
+                known.insert(uri, t);
+            }
+        }
+    }
+    let tracks: Vec<SpotifyTrack> = all.iter().filter_map(|u| known.remove(u)).collect();
+    let skipped = all.len().saturating_sub(tracks.len());
+    Ok((name, cover, tracks, false, skipped))
+}
+
+// "Canción (feat. X) - Remastered 2011" -> "Canción", que es como mejor la encuentra YouTube Music
+fn spotify_clean_title(title: &str) -> String {
+    let mut t = title.to_string();
+    for cut in [" (feat.", " (with ", " [feat.", " - Remaster", " - remaster", " - Live", " - From ", " - Single"] {
+        if let Some(at) = t.find(cut) {
+            t.truncate(at);
+        }
+    }
+    t.trim().to_string()
+}
+
+// busca la canción en YouTube Music y se queda con la que más se parece en duración entre las primeras
+async fn spotify_match(innertube: &InnerTube, track: &SpotifyTrack) -> Option<SongItem> {
+    let artist = track.artists.first().map(String::as_str).unwrap_or("");
+    let query = format!("{} {}", spotify_clean_title(&track.title), artist);
+    let found = innertube.search(query.trim(), "songs").await.ok()?;
+    let songs: Vec<SongItem> = found
+        .items
+        .into_iter()
+        .filter_map(|i| match i {
+            YTItem::Song(s) => Some(s),
+            _ => None,
+        })
+        .take(5)
+        .collect();
+    let first = songs.first().cloned()?;
+    let Some(want) = track.seconds else { return Some(first) };
+    // la primera gana salvo que otra de las cinco dure casi lo mismo y ella no
+    let close = |s: &SongItem| s.duration.map(|d| (d - want).abs() <= 4).unwrap_or(false);
+    if close(&first) {
+        return Some(first);
+    }
+    Some(songs.into_iter().find(|s| close(s)).unwrap_or(first))
+}
+
+// SwiftTube: crea una playlist propia con las canciones de una playlist de Spotify encontradas en YouTube Music
+async fn spotify_import(innertube: &InnerTube, library: &Library, link: &str, wake: &Wake) -> Result<String, String> {
+    let id = spotify_playlist_id(link).ok_or("Ese link no es de una playlist de Spotify.")?;
+    let report = |text: String, done: usize, total: usize| {
+        set_ytm_progress(text, done, total);
+        wake();
+    };
+    let (name, cover, tracks, capped, skipped) = spotify_playlist(&innertube.http, &id, &report).await?;
+    if tracks.is_empty() {
+        return Err("Esa playlist de Spotify está vacía o es privada.".into());
+    }
+    let total = tracks.len();
+    let mut songs: Vec<SongItem> = Vec::with_capacity(total);
+    let mut missing = skipped;
+    // busca una por una (con progreso) para no enredar el hilo con tareas prestadas
+    for (n, track) in tracks.iter().enumerate() {
+        let done = n + 1;
+        if n % 4 == 0 || done == total {
+            set_ytm_progress(format!("Importando \u{201c}{name}\u{201d}: {done} de {total}"), done, total);
+            wake();
+        }
+        match spotify_match(innertube, track).await {
+            Some(s) if !songs.iter().any(|x| x.id == s.id) => songs.push(s),
+            Some(_) => {}
+            None => missing += 1,
+        }
+    }
+    if songs.is_empty() {
+        return Err("No se encontró ninguna canción de esa playlist en YouTube Music.".into());
+    }
+    let playlist_id = mochy_core::library::new_playlist_id();
+    let description = Some(format!("Importada de Spotify ({total} canciones)"));
+    library.create_playlist(playlist_id.clone(), name.clone(), description, cover).await;
+    let added = songs.len();
+    library.add_all_to_playlist(songs, &playlist_id).await;
+    let mut line = format!("Importada \u{201c}{name}\u{201d}: {added} canciones.");
+    if missing > 0 {
+        line.push_str(&format!(" {missing} no se encontraron en YouTube Music. Revisa que la playlist sea pública; si lo es, puede que esas canciones no estén en YouTube Music."));
+    }
+    if capped {
+        line.push_str(" Spotify no dejó leer la lista completa esta vez, así que solo se copiaron las primeras 100. Intenta de nuevo en un momento.");
+    }
+    Ok(line)
 }

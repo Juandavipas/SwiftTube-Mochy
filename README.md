@@ -1,37 +1,34 @@
-# SwiftTube Mochy
+﻿# SwiftTube Mochy
 
-Reproductor de música para Windows — fork personalizado de [Mochy Desktop](https://github.com/ryukeicii/Mochy-Desktop) con temas de anime, interfaz en español y builds optimizados para distintos equipos.
+Tu música, a tu estilo.  
+Un reproductor para Windows bonito, rápido y en español — con temas de anime y pensado para que solo te preocupes por darle play.
 
 ## Demo - Usando perfil Ado
 
-
 https://github.com/user-attachments/assets/8f654fbd-0d83-476d-97e5-111f1b486b3c
-
-
 
 ---
 
-## Características
+## Lo que te va a gustar
 
-- Temas animados: Hatsune Miku, Ado, Marin Kitagawa, Mai Sakurajima y más
-- Interfaz completamente en español
-- Renderizado con GPU (DirectX / Vulkan)
-- Letras sincronizadas
-- Música local y streaming desde YouTube Music
-- Versión Lite para PCs de bajos recursos
+- **Trae tus playlists contigo**: pega un link de YouTube Music o Spotify y SwiftTube las prepara para escucharlas. (Tus playlists deben ser públicas).
+- **Sin límites**: carga playlists grandes completas, mientras una barrita te muestra el progreso.
+- **Temas con personalidad**: Hatsune Miku, Ado, Marin Kitagawa, Mai Sakurajima y más.
+- **Se siente ligero**: renderizado por GPU, letras sincronizadas y música local o en streaming.
+- **En español**, de principio a fin.
 
 ## Versiones
 
-| Versión | Descripción |
+| Versión | Para quién |
 |---------|-------------|
-| **SwiftTube** | Versión completa con todos los temas y efectos |
-| **SwiftTube Lite** | Versión optimizada para equipos con pocos recursos |
+| **SwiftTube** | La experiencia completa, con todos los temas y efectos |
+| **SwiftTube Lite** | Ideal si tu PC es de pocos recursos |
 
-Descarga los ejecutables en [Releases](../../releases).
+Descarga la tuya en [Releases](../../releases).
 
 ## Compilar desde fuente
 
-Requiere Rust (edición 2021) y las dependencias de Mochy Desktop.
+Requiere Rust (edición 2021).
 
 ```sh
 cd native

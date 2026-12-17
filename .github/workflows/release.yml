@@ -79,15 +79,29 @@ jobs:
           DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
         run: cargo build --release --target ${{ matrix.target }}
 
+      - name: Build Windows Lite binary
+        working-directory: native
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+          DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
+          SWIFTTUBE_SHARE: "1"
+          SWIFTTUBE_LITE: "1"
+        run: cargo build --release --target ${{ matrix.target }} --target-dir target-lite
+
       # the zip is what the in-app updater looks for (windows-x64 or windows-x86), and the bare exe is for people downloading by hand
       - name: Package Windows zip and exe
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $exe = "native/target/${{ matrix.target }}/release/mochy-native.exe"
+          $lite = "native/target-lite/${{ matrix.target }}/release/mochy-native.exe"
           Copy-Item -Path $exe -Destination dist/SwiftTube.exe -Force
           Compress-Archive -Path dist/SwiftTube.exe -DestinationPath "dist/SwiftTube-$($env:VERSION)-windows-${{ matrix.word }}.zip" -Force
           Copy-Item -Path $exe -Destination "dist/SwiftTube-$($env:VERSION)-${{ matrix.short }}.exe" -Force
+          Copy-Item -Path $lite -Destination dist/SwiftTube.Lite.exe -Force
+          Compress-Archive -Path dist/SwiftTube.Lite.exe -DestinationPath "dist/SwiftTube-Lite-$($env:VERSION)-windows-${{ matrix.word }}.zip" -Force
+          Copy-Item -Path $lite -Destination "dist/SwiftTube-Lite-$($env:VERSION)-${{ matrix.short }}.exe" -Force
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
@@ -96,6 +110,8 @@ jobs:
           path: |
             dist/SwiftTube-*-windows-${{ matrix.word }}.zip
             dist/SwiftTube-*-${{ matrix.short }}.exe
+            dist/SwiftTube-Lite-*-windows-${{ matrix.word }}.zip
+            dist/SwiftTube-Lite-*-${{ matrix.short }}.exe
           if-no-files-found: error
 
   macos:
