@@ -99,6 +99,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    if: false  # SwiftTube: desactivado por ahora
     runs-on: macos-latest
     env:
       # a hand run can ask for the intel mac build alone, which skips arm64 and universal
@@ -308,7 +309,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p build/linux dist/packages
-          tar -xzf "dist/Mochy-${VERSION}-linux-x64.tar.gz" -C build/linux --strip-components=1
+          tar -xzf "dist/SwiftTube-${VERSION}-linux-x64.tar.gz" -C build/linux --strip-components=1
           for packager in deb rpm archlinux; do
             nfpm package --config scripts/nfpm.yaml --packager "$packager" --target dist/packages/
           done
@@ -347,7 +348,7 @@ jobs:
           name: linux-packages
           path: packages
 
-      - name: Install Mochy
+      - name: Install SwiftTube
         run: ${{ matrix.install }}
 
       - name: Check it landed and every library it links is there
@@ -359,7 +360,7 @@ jobs:
 
   # the same app as an arm64 apk named Mochy Native, which installs beside the kotlin Mochy Music instead of over it
   android:
-    if: inputs.platforms != 'macos-x86_64'
+    if: false  # SwiftTube: desactivado por ahora
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -432,7 +433,7 @@ jobs:
 
   # the same rust app as an unsigned arm64 ipa for sideloading on iphone (AltStore / Sideloadly / TrollStore)
   ios:
-    if: inputs.platforms != 'macos-x86_64'
+    if: false  # SwiftTube: desactivado por ahora
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -481,7 +482,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [windows, macos, linux-x64, linux-packages-check, android, ios]
+    # SwiftTube: por ahora se publica solo Windows y Linux (macOS, Android e iOS piden firmas que no hay)
+    needs: [windows, linux-x64, linux-packages-check]
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.draft_release && inputs.version != '')
     runs-on: ubuntu-latest
     permissions:
@@ -511,5 +513,5 @@ jobs:
             gh release edit "$TAG" --repo "${{ github.repository }}" --target "${{ github.sha }}"
             gh release upload "$TAG" release-assets/* --repo "${{ github.repository }}" --clobber
           else
-            gh release create "$TAG" release-assets/* --repo "${{ github.repository }}" --draft --target "${{ github.sha }}" --title "Mochy $VERSION" --generate-notes
+            gh release create "$TAG" release-assets/* --repo "${{ github.repository }}" --draft --target "${{ github.sha }}" --title "SwiftTube $VERSION" --generate-notes
           fi
